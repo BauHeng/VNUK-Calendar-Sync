@@ -123,7 +123,7 @@ function syncVnukCalendar() {
         deferredWeeks += 1;
         console.log(
           'Deferred ' + week.label +
-          ' because its new class text needs Gemini and the request budget is used. The next run will retry it.'
+          ' because its new class text needs Gemini and ' + enrichment.reason + '. The next run will retry it.'
         );
         return;
       }
@@ -797,10 +797,13 @@ function enrichClassesWithGemini_(scrapedClasses, config, budget) {
 
   if (pendingItems.length) {
     if (!reserveGeminiRequest_(budget)) {
-      return { deferred: true, classes: [] };
+      return { deferred: true, reason: 'the Gemini request budget is used', classes: [] };
     }
 
     const freshMetadata = requestGeminiMetadata_(pendingItems, config);
+    if (!freshMetadata) {
+      return { deferred: true, reason: 'Gemini is temporarily unavailable', classes: [] };
+    }
     freshMetadata.forEach(function(item) {
       const pending = pendingItems[item.sourceIndex];
       const cachedItem = {
@@ -890,6 +893,11 @@ function requestGeminiMetadata_(pendingItems, config) {
     muteHttpExceptions: true
   });
 
+  // Overload and rate-limit errors pass on their own, so the week waits for the next scheduled run.
+  if ([429, 500, 503, 504].includes(response.getResponseCode())) {
+    console.log('Gemini returned temporary HTTP ' + response.getResponseCode() + ': ' + response.getContentText().slice(0, 300));
+    return null;
+  }
   if (response.getResponseCode() < 200 || response.getResponseCode() >= 300) {
     throw new Error('Gemini API error ' + response.getResponseCode() + ': ' + response.getContentText().slice(0, 1000));
   }
@@ -1421,3 +1429,4 @@ function notifyError_(error) {
     console.log('Could not send failure email: ' + notificationError);
   }
 }
+
